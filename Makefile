@@ -1,65 +1,33 @@
-CC = xcrun -sdk iphoneos clang
-TARGET_SYSROOT := $(shell xcrun -sdk iphoneos --show-sdk-path)
-CFLAGS = -isysroot $(TARGET_SYSROOT) -arch arm64 -arch armv7 -Wno-error -Oz -flto=full -miphoneos-version-min=9.0 -std=gnu17 -fvisibility=hidden
-LDFLAGS = -isysroot $(TARGET_SYSROOT) -arch arm64 -arch armv7 -Wl,-dead_strip
+TARGET := iphone:clang:16.5:15.0
+INSTALL_TARGET_PROCESSES = SpringBoard
+ARCHS = arm64 arm64e
+THEOS_PACKAGE_SCHEME = rootless
+THEOS_DEVICE_IP = 127.0.0.1
+THEOS_DEVICE_PORT = 2222
 
-ifdef RELEASE_BUILD
-	CFLAGS += -DRELEASE_BUILD
-	LDFLAGS += -Wl,-x -Wl,-S
+SRCS = $(shell find il2cpp mem memui -type f -name '*.m' -o -name '*.c')
+SRCS_INCLUDE_DIRS = $(shell find il2cpp mem memui -type d)
+SRCS_INCLUDE_FLAGS = $(addprefix -I, $(SRCS_INCLUDE_DIRS))
+
+TBD_CFLAGS = -Wno-error
+
+ifdef MEMEDIT_RELEASE_BUILD
+	TBD_CFLAGS += -DRELEASE_BUILD
+	FINALPACKAGE = 1
+	DEBUG = 0
 else
-	CFLAGS += -DREMOTE_LOG_IP='"192.168.3.3"'
+	TBD_CFLAGS += -DREMOTE_LOG_IP='"192.168.3.3"'
 endif
 
-C_SRCS = $(shell find mem memui il2cpp -type f -name '*.c')
-CFLAGS += $(addprefix -I, $(shell find mem memui -type d))
+$(info Building in $(if $(MEMEDIT_RELEASE_BUILD),Release,Debug) mode)
 
-OBJC_SRCS = $(shell find mem memui il2cpp -type f -name '*.m')
-OBJC_SRCS += Tweak.m
-OBJCFLAGS = -fobjc-arc
+include $(THEOS)/makefiles/common.mk
 
-OBJDIR = obj
-OBJS = $(patsubst %,$(OBJDIR)/%,$(OBJC_SRCS:.m=.m.o) $(C_SRCS:.c=.c.o))
-# $(error OBJS = $(OBJS))
+TWEAK_NAME = memedit
 
-LIBS = -lobjc -framework CoreFoundation -framework Foundation -framework UIKit -framework CoreGraphics
+memedit_FILES = Tweak.m $(SRCS)
+memedit_CFLAGS = -fobjc-arc $(SRCS_INCLUDE_FLAGS) $(TBD_CFLAGS)
 
-TARGET_TEST_APP = /Users/mineek/Library/Containers/io.playcover.PlayCover/Applications/eu.bandainamcoent.pacman256.app/PAC-MAN256
-TARGET_TEST_APP_ROOT = $(shell dirname $(TARGET_TEST_APP))
-
-all: memedit.dylib
-
-.PHONY: all clean
-
-memedit.dylib: $(OBJS)
-	@mkdir -p $(OBJDIR)
-	@echo "LD $@"
-	@$(CC) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)
-	@echo "SIGN $@"
-	@codesign -f -s - $@
-
-$(OBJDIR)/%.m.o: %.m
-	@mkdir -p $(dir $@)
-	@echo "CC $<"
-	@$(CC) $(CFLAGS) $(OBJCFLAGS) -c $< -o $@
-
-$(OBJDIR)/%.c.o: %.c
-	@mkdir -p $(dir $@)
-	@echo "CC $<"
-	@$(CC) $(CFLAGS) -c $< -o $@
-
-testinjectprep: insert_dylib
-	./tools/insert_dylib "@executable_path/memedit.dylib" $(TARGET_TEST_APP) --inplace
-	ldid -e $(TARGET_TEST_APP) > entitlements.xml
-	codesign -f -s - --entitlements entitlements.xml $(TARGET_TEST_APP)
-	rm entitlements.xml
-
-testinject: memedit.dylib
-	cp memedit.dylib $(TARGET_TEST_APP_ROOT)/memedit.dylib
-	vtool -set-build-version 6 15 15 -replace -output $(TARGET_TEST_APP_ROOT)/memedit.dylib $(TARGET_TEST_APP_ROOT)/memedit.dylib
-	codesign -f -s - $(TARGET_TEST_APP_ROOT)/memedit.dylib
-
-insert_dylib:
-	clang -o tools/insert_dylib tools/insert_dylib.c
-
-clean:
-	rm -rf $(OBJDIR) memedit.dylib tools/insert_dylib
+include $(THEOS_MAKE_PATH)/tweak.mk
+SUBPROJECTS += memeditPrefs
+include $(THEOS_MAKE_PATH)/aggregate.mk

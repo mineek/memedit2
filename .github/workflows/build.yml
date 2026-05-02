@@ -1,9 +1,9 @@
-name: build and upload memedit
+name: build and upload memedit (tweak)
 
 on:
   push:
     branches:
-      - main
+      - tweak
   workflow_dispatch:
 
 jobs:
@@ -18,15 +18,25 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_16.2.0.app/Contents/Developer
 
-      - name: Build and Package
+      - name: Install theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Install AltList
+        run: |
+          git clone --depth 1 https://github.com/opa334/AltList.git
+          cd AltList
+          make clean
+          make FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mkdir -p "$THEOS/lib/iphone/rootless/lib"
+          cp -Rv "./.theos/obj/AltList.framework" "$THEOS/lib/iphone/rootless"
+
+      - name: Build and Package tweak
         run: |
           cd $GITHUB_WORKSPACE
-          RELEASE_BUILD=1 make
-          mkdir -p ./output
-          mv ./*.dylib ./output/memedit-$(date +%Y-%m-%d-%Hh%Mm%Ss)-$(git rev-parse --short HEAD).dylib
+          MEMEDIT_RELEASE_BUILD=1 make clean package
 
-      - name: Upload Artifact
+      - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: memedit
-          path: ./output/*.dylib
+          name: memedit-deb
+          path: ./packages/*.deb
